@@ -1,6 +1,6 @@
 # dod
 
-**Context management decides what goes into the context. We record what came out because of it.**
+**Lineage for agent memory: trace a bad output to the memory that caused it, and remove only what it contaminated.**
 
 Agents with long-lived memory pick up false beliefs: a wrong fact from a user, a stale tool result, a poisoned document. Each time one is retrieved into context, the agent can write new memories derived from it, and those spread to further writes, sometimes in other stores. When a bad output finally surfaces, nothing records which memory caused it or what else it contaminated, so today the only reliable fix is wiping memory and losing everything the agent learned. `dod` records the one edge that can't be reconstructed after the fact, so you can find and remove only what's contaminated.
 
