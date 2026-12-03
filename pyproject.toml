@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+# "dod" is taken on PyPI; the import name is still `dod`.
+name = "dod-lineage"
+version = "0.1.0"
+description = "A capture library for AI agents with long-lived memory: records which retrieved items were in context at every memory write, turning agent memory into a traceable lineage graph."
+readme = "README.md"
+requires-python = ">=3.9"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+keywords = ["ai-agents", "llm", "memory", "lineage", "provenance", "observability"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Libraries",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://github.com/vitorizz/dod-lineage"
+Source = "https://github.com/vitorizz/dod-lineage"
+Issues = "https://github.com/vitorizz/dod-lineage/issues"
+Changelog = "https://github.com/vitorizz/dod-lineage/blob/main/CHANGELOG.md"
+
+[project.scripts]
+dod = "dod.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest"]
+crewai = ["crewai==1.15.22"]
+langgraph = ["langgraph==1.2.14", "langgraph-checkpoint==4.2.0"]
+anthropic = ["anthropic==1.12.1"]
+langchain = ["langchain-core==1.7.5"]
+mem0 = ["mem0ai==2.0.5"]
+otel = ["opentelemetry-api==1.45.1", "opentelemetry-sdk==1.45.1"]
+mcp = ["mcp==1.28.1"]
+pydantic_ai = ["pydantic-ai-slim==2.66.0"]
+openai_agents = ["openai-agents==0.20.0"]
+postgres = ["langgraph==1.2.14", "langgraph-checkpoint==4.2.0", "langgraph-checkpoint-postgres==3.1.2", "psycopg[binary]==3.3.8"]
+
+[tool.pytest.ini_options]
+markers = [
+    "crewai: needs the real crewai package (pip install -e \".[crewai]\")",
+    "langgraph: needs the langgraph package (pip install -e \".[langgraph]\")",
+    "langchain: needs langchain-core (pip install -e \".[langchain]\")",
+    "mem0: needs mem0ai (pip install -e \".[mem0]\")",
+    "anthropic: needs the anthropic package (pip install -e \".[anthropic]\")",
+    "otel: needs the OpenTelemetry API and SDK (pip install -e \".[otel]\")",
+    "mcp: needs the MCP SDK (pip install -e \".[mcp]\")",
+    "openai_agents: needs openai-agents (pip install -e \".[openai_agents]\")",
+    "pydantic_ai: needs pydantic-ai-slim (pip install -e \".[pydantic_ai]\")",
+    "postgres: needs a Postgres server (DOD_TEST_POSTGRES_URI) and pip install -e \".[postgres]\"",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dod"]
+
+[tool.hatch.build.targets.sdist]
+# The Python package, its tests (and the demo they run). The TypeScript
+# package, experiments, design notes (docs/) and CI config live in the
+# repository.
+include = ["/src", "/tests", "/examples", "/scripts", "/demo", "/README.md",
+           "/LICENSE", "/CHANGELOG.md", "/CONTRIBUTING.md", "/SECURITY.md", "/pyproject.toml"]

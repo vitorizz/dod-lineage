@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    # Postgres with pgvector, for the PostgresStore and demo-on-Postgres tests.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: dod
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DOD_TEST_POSTGRES_URI: postgresql://postgres:dod@localhost:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # With the real integration packages, so the CrewAI, LangGraph, cross-store
+      # and quickstart tests run here instead of skipping.
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,crewai,langgraph,langchain,anthropic,otel,mcp,pydantic_ai,postgres,mem0,openai_agents]"
+
+      - name: Run pytest
+        env:
+          MEM0_TELEMETRY: "False"
+        run: pytest -q
+
+  # The core library must work with no integration installed, on every
+  # Python it claims to support.
+  test-core:
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # 3.9 is the oldest supported; the newest runner image no longer has it.
+          - {python-version: "3.9", os: ubuntu-24.04}
+          - {python-version: "3.12", os: ubuntu-latest}
+          - {python-version: "3.13", os: ubuntu-latest}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run pytest without integrations
+        run: pytest -q
+
+  # The TypeScript capture package, and Python reading the ledgers it writes.
+  test-ts:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: ts/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build and test the TS package
+        working-directory: ts
+        run: |
+          npm ci
+          npm test
+
+      - name: Python reads TS ledgers
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+          pytest -q tests/test_ts_compat.py

@@ -1,0 +1,15 @@
+CLAUDE.local.md
+.env
+.private/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+
+# Node
+node_modules/

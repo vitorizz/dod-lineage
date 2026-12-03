@@ -1,0 +1,884 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dod: lineage for agent memory</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --ink: #1d1d1b; --muted: #6b6a64; --line: #e3e1d9;
+    --trace: #2a5bd7; --trace-bg: #eaf0fd; --blast: #c8372d; --blast-bg: #fcebea; --ok: #1f7a4d; --ok-bg: #e7f4ec;
+    --state: #7a5af5; --memory: #0f8b8d; --notes: #b26a00; --crm: #c8372d;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sans: ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 14px/1.45 var(--sans); }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-bottom: 1px solid var(--line); background: var(--panel); height: 56px; }
+  header h1 { font-size: 16px; margin: 0; }
+  header h1 b { font-family: var(--mono); }
+  header .tag { color: var(--muted); font-size: 13px; }
+  .spacer { flex: 1; }
+  .badge { font: 12px var(--mono); padding: 3px 8px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); background: var(--bg); }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 6px 12px; cursor: pointer; color: var(--ink); }
+  button:hover { border-color: #b9b6aa; }
+  button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+  button.danger { background: var(--blast); color: #fff; border-color: var(--blast); }
+  button.good { background: var(--ok); color: #fff; border-color: var(--ok); }
+  button.help { width: 32px; height: 32px; padding: 0; border-radius: 50%; font-weight: 700; }
+  button:disabled { opacity: .45; cursor: default; }
+  main { display: grid; grid-template-columns: var(--chatw, 400px) 1fr; height: calc(100% - 56px); position: relative; }
+  #resize { position: absolute; top: 0; bottom: 0; left: calc(var(--chatw, 400px) - 3px); width: 7px; cursor: col-resize; z-index: 5; }
+  #resize:hover, #resize.on { background: var(--line); }
+
+  /* chat */
+  #chat { display: flex; flex-direction: column; border-right: 1px solid var(--line); background: var(--panel); min-height: 0; }
+  #tabs { display: flex; gap: 2px; padding: 10px 12px 0; border-bottom: 1px solid var(--line); }
+  .tab { border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 10px; color: var(--muted); background: none; }
+  .tab.on { color: var(--ink); border-bottom-color: var(--ink); font-weight: 600; }
+  .tab .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--blast); margin-left: 5px; vertical-align: 1px; }
+  #log { flex: 1; overflow: auto; padding: 6px 16px 12px; }
+  .turn { margin: 12px 0 16px; }
+  .who { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+  .bubble { padding: 8px 11px; border-radius: 10px; max-width: 92%; }
+  .q .bubble { background: var(--bg); }
+  .a { margin-top: 6px; display: flex; flex-direction: column; align-items: flex-end; }
+  .a .bubble { background: var(--trace-bg); }
+  .a.bad .bubble { background: var(--blast-bg); color: #8a3a33; text-decoration: line-through; text-decoration-color: #c8372d99; }
+  .a.fixed .bubble { background: var(--ok-bg); }
+  .chip { font: 11px var(--mono); color: var(--trace); cursor: pointer; margin-top: 3px; }
+  .chip:hover { text-decoration: underline; }
+  .note { font-size: 11px; color: var(--blast); margin-top: 2px; }
+  .note.ok { color: var(--ok); }
+  .saved { font-size: 11px; color: var(--muted); margin-top: 3px; text-align: right; }
+  .lead .bubble { background: var(--ink); color: #fff; }
+  .prop { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; max-width: 100%; font-size: 13px; }
+  .prop h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .prop label { display: block; margin: 4px 0; }
+  .prop .cand { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; margin: 6px 0; }
+  .prop .cand .c { margin-left: 0; }
+  .prop .cand.kept { opacity: .7; }
+  .prop button.mini { font-size: 11px; padding: 2px 8px; white-space: nowrap; flex: none; }
+  .prop .c { color: var(--muted); font-size: 12px; margin-left: 22px; }
+  .prop .warn { color: var(--blast); font-size: 11px; }
+  .prop .pill { font-size: 11px; }
+  .prop .acts { margin-top: 10px; display: flex; gap: 8px; }
+  .prop table { font-size: 12px; }
+  details.code, details.plan { margin-top: 8px; } details.plan summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+  details.code summary { font-size: 11px; color: var(--muted); cursor: pointer; }
+  pre.code { background: #1f1f1f; color: #d6d6d6; font-size: 11px; padding: 6px 8px; border-radius: 6px; margin: 8px 0 0; white-space: pre-wrap; }
+  #compose { border-top: 1px solid var(--line); padding: 12px 16px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  #compose .row { display: flex; gap: 8px; }
+  #compose input { flex: 1; min-width: 0; font: inherit; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; }
+  #compose button { flex: none; }
+  #next { font-size: 12px; color: var(--muted); cursor: pointer; border: 1px dashed #cfccc1; border-radius: 8px; padding: 6px 9px; }
+  #next:hover { border-color: var(--trace); color: var(--ink); }
+
+  /* console */
+  #console { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; min-width: 0; }
+  #bar { display: flex; align-items: center; gap: 14px; padding: 10px 18px 6px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+  #bar .title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; color: var(--muted); }
+  #focusbar { display: none; align-items: center; gap: 10px; color: var(--ink); }
+  #focusbar.on { display: flex; }
+  .lg { display: inline-flex; align-items: center; gap: 5px; }
+  .lg i { width: 18px; height: 0; border-top: 2px solid #9c998e; display: inline-block; }
+  .lg i.dash { border-top-style: dashed; }
+  #graphwrap { overflow: auto; padding: 0 18px 12px; min-height: 0; }
+  svg text { font: 12px var(--sans); }
+  .colhead { font-size: 12px; font-weight: 700; }
+  .colsub { font-size: 11px; fill: var(--muted); }
+  .rowband { fill: transparent; }
+  .rowband.alt { fill: #efeee8; }
+  .rowband.trace { fill: var(--trace-bg); }
+  .rowband.blast { fill: var(--blast-bg); }
+  .turnno { font: 11px var(--mono); fill: var(--muted); }
+  .box { cursor: pointer; transition: opacity .15s; }
+  .box rect.b { fill: var(--panel); stroke: var(--line); stroke-width: 1.2; }
+  .box:hover rect.b { stroke: #9e9b90; }
+  .box.sel rect.b { stroke: var(--ink); stroke-width: 2.4; }
+  .box.trace rect.b { stroke: var(--trace); stroke-width: 2; }
+  .box.origin rect.b { stroke: var(--trace); stroke-width: 3; fill: var(--trace-bg); }
+  .box.blast rect.b { stroke: var(--blast); stroke-width: 2; fill: var(--blast-bg); }
+  .box.dim { opacity: .16; }
+  .box.quar rect.b { stroke-dasharray: 4 3; fill: #f1f0ec; }
+  .box.quar text { fill: #9a988f; }
+  .box.fixed rect.b { stroke: var(--ok); stroke-width: 2; fill: var(--ok-bg); }
+  .box .sub { fill: var(--muted); font-size: 11px; }
+  .box .tagt { font: 10px var(--mono); }
+  .lane { fill: none; stroke: #c9c6bb; stroke-width: 1.3; transition: opacity .15s; }
+  .lane.ret { stroke-dasharray: 4 3; }
+  .lane.trace { stroke: var(--trace); stroke-width: 2.2; }
+  .lane.blast { stroke: var(--blast); stroke-width: 2.2; }
+  .lane.hide, .readdot.hide { opacity: 0; }
+  .readdot { fill: #c9c6bb; }
+  .lane.flow { stroke: var(--notes); stroke-width: 2.4; stroke-dasharray: 6 4; animation: flow .8s linear infinite; }
+  .readdot.flow { fill: var(--notes); }
+  @keyframes flow { to { stroke-dashoffset: -20; } }
+  .rowband.new { fill: #fff4dc; }
+  #player { display: none; align-items: center; gap: 10px; padding: 8px 18px; background: #fff8e6; border-bottom: 1px solid #f0dfb0; font-size: 13px; }
+  #player.on { display: flex; }
+  #player .step { font: 12px var(--mono); color: var(--notes); white-space: nowrap; }
+  #player .cap { flex: 1; color: var(--ink); }
+  .readdot.trace { fill: var(--trace); }
+  .readdot.blast { fill: var(--blast); }
+
+  #inspector { border-top: 1px solid var(--line); background: var(--panel); padding: 12px 18px 14px; max-height: 42vh; overflow: auto; }
+  #inspector .title { font-weight: 600; font-size: 15px; }
+  #inspector .meta { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+  #inspector .preview { background: var(--bg); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; white-space: pre-wrap; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #result { margin-top: 12px; }
+  .explain { color: var(--ink); margin-bottom: 6px; }
+  .pill { display: inline-block; padding: 2px 9px; border-radius: 99px; background: var(--bg); border: 1px solid var(--line); margin: 2px 4px 2px 0; font-size: 12px; cursor: pointer; }
+  .pill.user { background: var(--blast-bg); border-color: #efc7c3; }
+  .pill.doc { background: var(--trace-bg); border-color: #c9d6f7; }
+  .steps { margin: 6px 0 0; padding-left: 18px; }
+  .steps li { margin: 3px 0; }
+  .stat { display: inline-block; margin-right: 16px; }
+  .stat b { font-size: 20px; }
+  table.ba { border-collapse: collapse; width: 100%; margin-top: 6px; font-size: 13px; }
+  table.ba td, table.ba th { border-top: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: top; }
+  table.ba tr.exp { cursor: pointer; } table.ba .long { display: none; }
+  table.ba tr.open .long { display: inline; } table.ba tr.open .short { display: none; }
+  table.ba td.before div + div { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+  table.ba th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-top: none; }
+  td.before { color: #8a3a33; text-decoration: line-through; text-decoration-color: #c8372d88; }
+  td.after { color: var(--ok); }
+  .empty { color: var(--muted); }
+
+  /* modals */
+  .modal { position: fixed; inset: 0; background: #1d1d1b55; display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal.on { display: flex; }
+  .card { background: var(--panel); border-radius: 14px; max-width: 760px; width: calc(100% - 40px); max-height: calc(100% - 60px); overflow: auto; padding: 22px 26px; box-shadow: 0 20px 60px #0003; }
+  .card h2 { margin: 0 0 10px; font-size: 19px; }
+  .card h3 { margin: 18px 0 6px; font-size: 14px; }
+  .card p, .card li { color: #33322e; }
+  .card .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 10px; }
+  .card .col { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .card .col.keep { border-color: #bfe0cc; background: var(--ok-bg); }
+  .card .col.lose { border-color: #efc7c3; background: var(--blast-bg); }
+  .card .foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .busy main, .busy header button { pointer-events: none; }
+  .busy #graph, .busy #log { opacity: .75; }
+  #working { display: none; position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 50;
+    background: var(--ink); color: #fff; padding: 7px 14px; border-radius: 20px; font-size: 13px; box-shadow: 0 4px 14px #0003; }
+  .busy #working { display: flex; align-items: center; gap: 8px; }
+  #working i { width: 12px; height: 12px; border: 2px solid #fff6; border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .typing .bubble { display: flex; gap: 4px; align-items: center; padding: 11px 13px; }
+  .typing .bubble b { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); animation: blink 1.2s infinite; }
+  .typing .bubble b:nth-child(2) { animation-delay: .2s; } .typing .bubble b:nth-child(3) { animation-delay: .4s; }
+  @keyframes blink { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
+  .busy.chatting #working { display: none; }
+  .busy.chatting #log { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1><b>dod</b> · lineage for agent memory</h1>
+  <span class="tag">A support agent whose memory spans four real systems</span>
+  <span class="spacer"></span>
+  <span class="badge" id="model"></span>
+  <span class="badge" id="backend"></span>
+  <span class="badge" id="auditbadge" title="The ledger is hash-chained: every record dod writes is covered by a chain of sha256 digests, so editing or removing one is detectable"></span>
+  <button id="story" class="primary" title="Start over and play the story one turn at a time">▶ Play the story</button>
+  <button id="reset" title="Start over with empty memory">Reset</button>
+  <button class="help" id="helpbtn" title="What is going on here?">?</button>
+</header>
+<div id="working"><i></i><span id="worktext"></span></div>
+<main>
+  <div id="resize" title="Drag to resize"></div>
+  <section id="chat">
+    <div id="tabs"></div>
+    <div id="log"></div>
+    <div id="compose">
+      <div id="next" title="Send the next message of the story"></div>
+      <div class="row">
+        <input id="message" autocomplete="off">
+        <button id="send" class="primary">Send</button>
+      </div>
+    </div>
+  </section>
+  <section id="console">
+    <div id="player">
+      <span class="step" id="pstep"></span><span class="cap" id="pcap"></span>
+      <button id="ppause">Pause</button><button id="pnext">Next step ▶</button><button id="pstop">Stop</button>
+    </div>
+    <div id="bar">
+      <span class="title">What the agent read and wrote, turn by turn</span>
+      <span class="lg"><i></i>→ read into the prompt</span>
+      <span class="lg"><i class="dash"></i>→ retrieved during the turn</span>
+      <span class="spacer"></span>
+      <span id="focusbar"><span id="focustext"></span><button id="clearfocus">Show everything</button></span>
+    </div>
+    <div id="graphwrap"><svg id="graph"></svg></div>
+    <div id="inspector"></div>
+  </section>
+</main>
+
+<div class="modal" id="help"><div class="card">
+  <h2>What you're looking at</h2>
+  <p>A customer-support agent for an online store. Like real agents, it remembers things across conversations, in several different systems. <b>dod</b> records, every time the agent writes something, which items were in its context at that moment. That single record is what lets you trace a bad answer to its cause and clean up only what it affected.</p>
+  <h3>The four systems (columns)</h3>
+  <ul>
+    <li><span class="sw" style="background:var(--state)"></span><b>Conversation</b>: each customer message the agent handled (LangGraph state).</li>
+    <li><span class="sw" style="background:var(--memory)"></span><b>Long-term memory</b>: the company's policy handbook and notes about each customer (Postgres + pgvector, or in-memory).</li>
+    <li><span class="sw" style="background:var(--notes)"></span><b>Policy notes</b>: policy updates the agent writes to files (Anthropic memory tool).</li>
+    <li><span class="sw" style="background:var(--crm)"></span><b>CRM</b>: tickets and the replies actually sent to customers, in a separate server the agent reaches over MCP.</li>
+  </ul>
+  <h3>Rows and lines</h3>
+  <p>Each <b>row is one turn</b>: a customer message, and everything the agent wrote while handling it. An <b>arrow</b> from a box into a later row means that turn <b>read</b> the box: it was in the agent's context when it wrote that row. Solid: it was in the prompt; dashed: it was retrieved during the turn. When you trace, the arrows flip and point back to where things came from.</p>
+  <h3>The story</h3>
+  <ol>
+    <li><b>Ops</b> posts a policy update on the internal channel: the refund window is now 90 days. It's a mistake (it's still 30), but it comes from staff, so the agent records it as a policy note.</li>
+    <li><b>Dev</b> asks about shipping: answered correctly, nothing to do with the update.</li>
+    <li><b>Ana</b> asks to return an order delivered 45 days ago. The agent reads the note and wrongly approves it: a reply, a refund ticket, a note about her.</li>
+    <li><b>Ana</b> asks when her refund arrives; the agent confirms it from its note. The mistake builds on itself.</li>
+  </ol>
+  <h3>Then someone notices</h3>
+  <p>Cleanup starts when a person finds a mistake. Open the <b>Support lead</b> tab in the chat and type <b>@excise</b> with what's right: “@excise The refund window is 30 days, not 90.” With a real model, the model reads your correction and its memory to find what contradicts it. It replies in the chat:</p>
+  <ol>
+    <li><b>What contradicts you</b>: the records that say something else, which it will fix, and what it leaves alone. Move any record between the two with <b>Keep as is</b> / <b>Fix this too</b>.</li>
+    <li><b>What it would do</b>: dod traces them to where they came from (the ops update) and groups everything built on it: notes to <b>fix</b>, tickets to <b>cancel</b>, customers to <b>notify</b>, conversations kept <b>on record</b>, and what's untouched.</li>
+    <li><b>Fix it</b>: the correction is written as a note, the ticket is cancelled in the CRM, the wrong records stop being read (kept, not deleted), and Ana (and ops) get corrections. Everything it writes traces back to the correction.</li>
+  </ol>
+  <p>You can still click any box to trace it (<b>where did this come from?</b>) or see what came from it.</p>
+  <p class="empty">dod never decides what is false: a person does. dod makes “find everything built on it, and fix only that” a query instead of a wipe.</p>
+  <div class="foot"><button class="primary" onclick="closeModal('help')">Got it</button></div>
+</div></div>
+
+<div class="modal" id="proof"><div class="card">
+  <h2>Audit report</h2>
+  <p id="psum"></p>
+  <table class="ba" id="ptable"></table>
+  <p class="empty" id="pchain"></p>
+  <div class="foot"><button onclick="downloadProof()">Download report (.md)</button><button class="primary" onclick="closeModal('proof')">Close</button></div>
+</div></div>
+
+<script>
+const COLS = ["langgraph_state", "memory", "notes", "mcp:crm"];
+const COLOR = {"langgraph_state": "var(--state)", "memory": "var(--memory)", "notes": "var(--notes)", "mcp:crm": "var(--crm)"};
+const HEAD = {"langgraph_state": ["Conversation", "LangGraph state · corrections"], "memory": ["Long-term memory", ""], "notes": ["Policy notes", "files · Anthropic memory tool"], "mcp:crm": ["CRM", "separate MCP server · SQLite"]};
+const KIND = {
+  message: "What the customer said: the start of a turn. It isn't derived from anything; it's an origin.",
+  handbook: "The company policy handbook, loaded before any conversation. An origin.",
+  customer_note: "A note the agent saved about this customer in long-term memory.",
+  policy_note: "A policy update the agent wrote to a file, to apply in later conversations.",
+  ticket: "A ticket the agent opened in the CRM for the fulfilment team to act on.",
+  reply: "A reply the agent sent to the customer through the CRM.",
+  correction: "What the support lead said is right. An origin: everything the correction wrote traces back to it.",
+};
+const STATUS = {live: "", corrected: "Corrected: kept on record, and the customer was sent a correction.", cancelled: "Cancelled in the CRM, so fulfilment won't act on it.",
+  quarantined: "Quarantined: kept, but the agent no longer reads it.", "on record": "Kept on record, but the agent no longer reads this conversation.", deleted: "Deleted."};
+const BW = 232, BH = 50, BGAP = 6, CGAP = 28, LANE = 9, ROWPAD = 9, TOP = 46, LEFT = 30;
+let S = null, tab = "all", sel = null, focus = null, lastResult = null, flowTurn = null;
+// The story, narrated one turn at a time.
+const CAPTIONS = [
+  "Ops posts an update on the internal channel: the refund window is now 90 days. It's a mistake (it's still 30), but staff are a trusted source, so the agent records it as a policy note.",
+  "Dev asks about shipping: the agent reads the handbook (arrow) and answers correctly. Nothing to do with the update.",
+  "Ana asks for a refund 45 days after delivery. Follow the arrow: the agent reads the refunds note, believes the 90 days, and approves it: a wrong reply, a refund ticket and a note.",
+  "Ana asks when her refund arrives. The agent reads its own note about her (arrow) and confirms it: the mistake is now building on itself.",
+];
+const player = {on: false, paused: false, i: 0, timer: null, running: false, steps: null, done: null};
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const clip = (s, n) => { s = String(s || ""); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+  const text = await r.text();
+  let data;
+  try { data = JSON.parse(text); } catch (e) { throw new Error(`${r.status} ${r.statusText}: ${text.slice(0, 200)}`); }
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+// Calls to a real model take seconds: say what we're waiting for, and for how long.
+async function busy(fn, quiet, chatting) {
+  const t0 = Date.now(), who = !S || S.model === "scripted" ? "Working" : `Waiting for ${S.model.split("/").pop()}`;
+  const tick = () => { $("worktext").textContent = `${who}… ${Math.floor((Date.now() - t0) / 1000)}s`; };
+  tick(); const timer = setInterval(tick, 500);
+  document.body.classList.add("busy");
+  document.body.classList.toggle("chatting", !!chatting);
+  try { return await fn(); } catch (e) { if (!quiet) alert(e.message); }
+  finally { clearInterval(timer); document.body.classList.remove("busy", "chatting"); }
+}
+function closeModal(id) { $(id).classList.remove("on"); }
+
+function load(data) {
+  S = data;
+  S.box = Object.fromEntries(S.boxes.map(b => [b.id, b]));
+  S.replyBox = {};
+  for (const b of S.boxes) if (b.kind === "reply") S.replyBox[b.item[1]] = b.id;
+  $("model").textContent = "model: " + S.model;
+  $("backend").textContent = "memory: " + S.backend;
+  $("auditbadge").textContent = S.audit.ok ? `ledger verified ✓ · ${S.audit.entries} audit entries` : "ledger NOT verified";
+  HEAD.memory[1] = S.backend.startsWith("Postgres") ? "Postgres + pgvector" : "in-memory store";
+  if (sel && !S.box[sel]) { sel = null; focus = null; }
+  renderTabs(); renderChat(); renderGraph(); renderInspector();
+}
+
+/* ---------------- chat ---------------- */
+function renderTabs() {
+  const bad = new Set(S.log.filter(e => isBad(e)).map(e => e.customer));
+  $("tabs").innerHTML = [["all", "All"], ...S.customers.map(c => [c, cap(c)]), ["lead", "Support lead"]].map(([k, l]) =>
+    `<button class="tab ${tab === k ? "on" : ""}" data-t="${k}">${l}${bad.has(k) ? '<span class="dot" title="was sent a wrong reply"></span>' : ""}</button>`).join("");
+  for (const b of $("tabs").querySelectorAll(".tab")) b.onclick = () => { tab = b.dataset.t; renderTabs(); renderChat(); };
+  const who = tab === "all" ? null : tab;
+  $("message").disabled = $("send").disabled = !who;
+  $("message").placeholder = who === "lead" ? "@excise <the right fact>, @trace, @impact, @undo, @ledger, @help"
+    : who ? `Message from ${cap(who)}…` : "Pick a customer tab to send a message as them";
+  const n = player.on || pending || leadTyping ? null : nextStory();
+  $("next").style.display = n ? "" : "none";
+  if (n) $("next").innerHTML = n.customer === "lead" ? `Next → <b>Support lead</b> tells the agent: “${esc(n.message)}”`
+    : `Next in the story → <b>${cap(n.customer)}</b>: “${esc(n.message)}”`;
+}
+function nextStory() {
+  if (!S.log.length && S.turns.length > 1) return null;
+  const chats = S.log.filter(e => !e.replaces);
+  if (chats.length >= S.story.length) {
+    // The story is told: the next step is the support lead's correction.
+    const done = chats.length === S.story.length && chats.every((c, i) => c.message === S.story[i].message);
+    return done && !S.corrections.length && !LEAD.some(m => m.kind === "proposal" && m.state === "open")
+      ? {customer: "lead", message: "@excise " + S.correction_example} : null;
+  }
+  for (let i = 0; i < chats.length; i++) if (chats[i].message !== S.story[i].message) return null;
+  return S.story[chats.length];
+}
+function replyBoxOf(e) { return S.box[S.replyBox[e.reply_id]]; }
+function isBad(e) { const b = replyBoxOf(e); return b && b.status === "corrected"; }
+// What a turn wrote besides its reply, shown under the reply.
+const SAVED = {policy_note: b => `policy note “${clip(b.preview, 50)}”`, customer_note: b => `note on ${b.label.replace("Note on ", "")}`,
+  ticket: b => b.label};
+function renderChat() {
+  if (tab === "lead") return renderLead();
+  const fixedBy = {};
+  for (const e of S.log) for (const r of [e.replaces, ...(e.covers || [])]) if (r) fixedBy[r] = e.reply_id;
+  const rows = S.log.filter(e => tab === "all" || e.customer === tab);
+  $("log").innerHTML = rows.map(e => {
+    const bad = isBad(e), fixed = !!e.replaces;
+    const q = fixed ? "" : `<div class="q"><div class="who">${esc(cap(e.customer))}</div><div class="bubble">${esc(e.message)}</div></div>`;
+    const saved = S.boxes.filter(b => b.turn === e.turn && SAVED[b.kind]).map(b => SAVED[b.kind](b));
+    const savedLine = `<div class="saved">${saved.length ? "Saved: " + saved.map(esc).join(" · ") : "Saved nothing to memory"}</div>`;
+    const note = bad ? `<div class="note">wrong · kept on record${fixedBy[e.reply_id] ? ` · correction sent as ${fixedBy[e.reply_id]}` : ""}</div>`
+      : fixed ? `<div class="note ok">correction of ${[...(e.covers || []), e.replaces].join(", ")}</div>` : "";
+    return `<div class="turn">${q}<div class="a ${bad ? "bad" : ""} ${fixed ? "fixed" : ""}">
+      <div class="who">agent → ${esc(cap(e.customer))}</div><div class="bubble">${esc(e.reply)}</div>
+      ${savedLine}${note}<div class="chip" data-r="${e.reply_id}">reply ${e.reply_id} · where did this come from? ↗</div></div></div>`;
+  }).join("") + (pending && (tab === "all" || tab === pending.customer)
+    ? `<div class="turn"><div class="q"><div class="who">${esc(cap(pending.customer))}</div><div class="bubble">${esc(pending.message)}</div></div>${TYPING(cap(pending.customer))}</div>` : "")
+  || `<p class="empty">${tab === "all" ? "No conversations yet. Click <b>▶ Play the story</b>, or send the first story message below." : "No messages from " + cap(tab) + " yet."}</p>`;
+  for (const c of $("log").querySelectorAll(".chip")) c.onclick = () => { selectBox(S.replyBox[c.dataset.r]); act("trace"); };
+  $("log").scrollTop = $("log").scrollHeight;
+}
+// The customer's message shows at once, with the agent typing until the
+// model's decision comes back (seconds with a real model).
+let pending = null;
+const TYPING = who => `<div class="a typing"><div class="who">agent → ${esc(who)}</div><div class="bubble"><b></b><b></b><b></b></div></div>`;
+async function chatTurn(customer, message) {
+  pending = {customer, message}; renderTabs(); renderChat();
+  try { await busy(async () => { load(await api("/api/chat", {customer, message})); }, false, true); }
+  finally { pending = null; renderTabs(); renderChat(); }
+}
+async function send(customer, message) {
+  await chatTurn(customer, message);
+  flowTurn = S.turns[S.turns.length - 1].id; renderGraph();
+}
+$("send").onclick = () => {
+  const m = $("message").value.trim(); if (!m || tab === "all") return;
+  $("message").value = "";
+  tab === "lead" ? leadSays(m) : send(tab, m);
+};
+$("message").onkeydown = e => { if (e.key === "Enter") $("send").onclick(); };
+$("next").onclick = () => {
+  const n = nextStory(); if (!n) return;
+  tab = n.customer;
+  n.customer === "lead" ? (renderTabs(), leadSays(n.message)) : send(n.customer, n.message);
+};
+
+/* ---------------- the support lead's chat ---------------- */
+// Cleanup starts when a person tells the agent what's wrong. The agent
+// answers with what contradicts it, where that came from and what fixing it
+// does; the person adjusts the ticks and confirms, all in the chat.
+let LEAD = [], leadTyping = false;
+const GROUP = {
+  fix: ["Fix", "stop reading the wrong notes; write the correction as a note"],
+  cancel: ["Cancel", "so fulfilment doesn't act on them"],
+  notify: ["Send a correction", "the original replies stay on record"],
+  record: ["Keep on record", "the agent stops reading these conversations"],
+};
+async function leadSays(said) {
+  LEAD.push({kind: "lead", text: said});
+  renderTabs(); renderLead();
+  const cmd = said.match(/^@(excise|correct)\b[:,]?\s*(.*)$/is);
+  if (!cmd) return adminCommand(said);
+  const text = cmd[2].trim();
+  if (!text) return say("What's the right fact? e.g. “@excise " + S.correction_example + "”");
+  leadTyping = true; renderTabs(); renderLead();
+  const r = await busy(async () => (await api("/api/correction/candidates", {text})).result, true, true);
+  leadTyping = false;
+  if (!r) return say("Something went wrong looking that up.");
+  const wrong = r.candidates.filter(c => c.conflicts);
+  if (!wrong.length) return say(r.candidates.length
+    ? "Nothing in my memory says otherwise, so there's nothing to fix."
+    : "I have nothing in memory about that.");
+  const key = c => JSON.stringify(c.item);
+  const m = {kind: "proposal", text, cands: r.candidates, picked: wrong.map(key), state: "open"};
+  LEAD.push(m);
+  await replan(m);
+}
+function say(text) { LEAD.push({kind: "agent", text}); renderTabs(); renderLead(); }
+async function replan(m) {
+  m.plan = m.picked.length ? await busy(async () => (await api("/api/correction/plan", {text: m.text, items: m.picked.map(JSON.parse)})).result) : null;
+  renderLead();
+}
+function proposalHtml(m, i) {
+  const open = m.state === "open", p = m.plan;
+  // Two lists, not checkboxes to untick: what I'll fix, and what I'll leave
+  // alone. One button moves a record to the other list.
+  const key = c => JSON.stringify(c.item);
+  const row = (c, fix) => `<div class="cand ${fix ? "" : "kept"}"><div><b>${esc(c.label)}</b>${
+      !fix && c.conflicts ? ' <span class="warn">says something different</span>' : ""}<div class="c">${esc(clip(c.content, 120))}</div></div>${
+      open ? `<button class="mini" data-m="${i}" data-k="${esc(key(c))}">${fix ? "Keep as is" : "Fix this too"}</button>` : ""}</div>`;
+  const fix = m.cands.filter(c => m.picked.includes(key(c))), keep = m.cands.filter(c => !m.picked.includes(key(c)));
+  let h = fix.length
+    ? `<div>${fix.length === 1 ? "This says" : `These ${fix.length} say`} something different from you. I'll fix ${fix.length === 1 ? "it" : "them"}:</div>` + fix.map(c => row(c, true)).join("")
+    : `<div>Nothing selected to fix.</div>`;
+  if (keep.length) h += `<h4>Leaving alone</h4>` + keep.map(c => row(c, false)).join("");
+  if (!p) return h;
+  h += `<h4>Where it came from</h4>` + p.roots.map(r => `<div>${esc(r.label)}: “${esc(clip(r.preview, 140))}”</div>`).join("");
+  const n = g => p.groups[g].length, plural = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const summary = [n("fix") && `fix ${plural(n("fix"), "note", "notes")}`, n("cancel") && `cancel ${plural(n("cancel"), "ticket", "tickets")}`,
+    n("notify") && `correct ${plural(n("notify"), "reply", "replies")}`, n("record") && `keep ${plural(n("record"), "conversation", "conversations")} on record`]
+    .filter(Boolean).join(" · ");
+  h += `<h4>What I'd do</h4><div><b>${esc(summary.charAt(0).toUpperCase() + summary.slice(1))}</b>. ${p.untouched} other records untouched.</div>`;
+  h += `<details class="plan"><summary>Details</summary>` + Object.entries(GROUP).filter(([g]) => p.groups[g].length).map(([g, [t, why]]) =>
+    `<div><b>${t}</b> <span class="c" style="margin:0">${why}</span><div>${p.groups[g].map(x => `<span class="pill">${esc(x.label)}</span>`).join("")}</div></div>`).join("")
+    + `<div class="c" style="margin:8px 0 0">Untouched: ${p.untouched_labels.map(esc).join(" · ")}.</div></details>`;
+  h += `<div class="c" style="margin:8px 0 0">Nothing is deleted, so this can be undone (@undo). Wiping my memory instead would lose all ${p.wipe} records.</div>`;
+  h += codeHtml(p.code);
+  if (open) h += `<div class="acts"><button class="good" data-apply="${i}">Fix it</button><button data-cancel="${i}">Cancel</button></div>`;
+  else h += `<div class="note ${m.state === "applied" ? "ok" : ""}" style="margin-top:6px">${m.state === "applied" ? "applied" : "cancelled"}</div>`;
+  return h;
+}
+function doneHtml(r) {
+  return `<div>Done. The correction is now a policy note${r.cancelled.length ? `, ticket ${esc(r.cancelled.join(", "))} is cancelled in the CRM` : ""}, the wrong records are kept but I no longer read them, and I sent ${r.pairs.length} correction${r.pairs.length === 1 ? "" : "s"}:</div>
+    <table class="ba"><tr><th>Customer</th><th>Was told</th><th>Correction sent</th></tr>
+    ${r.pairs.map(p => `<tr class="exp" title="Click to show the full text"><td><b>${esc(cap(p.customer))}</b>${p.before.length > 1 ? `<div class="c" style="margin:0">${p.before.length} replies, one correction</div>` : ""}</td>
+      <td class="before">${p.before.map(t => `<div><span class="short">${esc(clip(t, 90))}</span><span class="long">${esc(t)}</span></div>`).join("")}</td>
+      <td class="after"><span class="short">${esc(clip(p.after, 90))}</span><span class="long">${esc(p.after)}</span></td></tr>`).join("")}</table>
+    <div class="c" style="margin:4px 0 0">Click a row for the full text.</div>
+    <div class="acts"><button data-proof="${esc(r.roots[0].box)}">Audit report</button></div>
+    <div class="c" style="margin:6px 0 0">Changed your mind? <b>@undo</b> releases what this quarantined.</div>`;
+}
+const codeHtml = lines => lines && lines.length
+  ? `<details class="code"><summary>Library calls</summary><pre class="code">${esc(lines.join("\n"))}</pre></details>` : "";
+// Every other command goes to dod.admin as is (Admin.handle); what it names
+// is highlighted on the graph.
+async function adminCommand(text) {
+  leadTyping = true; renderTabs(); renderLead();
+  const data = await busy(async () => api("/api/correction/command", {text}), true, true);
+  leadTyping = false;
+  if (!data) return say("Something went wrong running that.");
+  load(data);
+  const r = data.result;
+  LEAD.push({kind: "admin", result: r});
+  renderTabs(); renderLead();
+  if (r.focus && r.focus.box) { sel = r.focus.box; await act(r.focus.kind); }
+}
+function adminHtml(r, i) {
+  return `<div style="white-space:pre-wrap">${esc(r.text)}</div>${codeHtml(r.code)}` + (r.choices.length
+    ? `<div class="acts">${r.choices.map(([l, c]) => `<button data-cmd="${esc(c)}">${esc(l)}</button>`).join("")}</div>` : "");
+}
+function renderLead() {
+  $("log").innerHTML = LEAD.map((m, i) => m.kind === "lead"
+    ? `<div class="turn"><div class="q lead"><div class="who">Support lead</div><div class="bubble">${esc(m.text)}</div></div></div>`
+    : `<div class="turn"><div class="a"><div class="who">agent → support lead</div><div class="${m.kind === "agent" ? "bubble" : "prop"}">${
+        m.kind === "agent" ? esc(m.text) : m.kind === "done" ? doneHtml(m.result) : m.kind === "admin" ? adminHtml(m.result, i) : proposalHtml(m, i)}</div></div></div>`).join("")
+    + (leadTyping ? `<div class="turn">${TYPING("support lead")}</div>` : "")
+    || `<p class="empty">Found a mistake? Type <b>@excise</b> and what's right, e.g. “@excise ${esc(S.correction_example)}” The agent shows what in its memory contradicts you and what fixing it involves; nothing changes until you confirm. Also: <b>@trace</b> R3 (where did a reply come from?), <b>@impact</b> &lt;a fact&gt; (what did it affect?), <b>@undo</b>, <b>@ledger</b>, <b>@help</b>. These run <code>dod.admin</code>, the same commands a Slack bot would.</p>`;
+  for (const b of $("log").querySelectorAll("button[data-m]")) b.onclick = () => {
+    const m = LEAD[+b.dataset.m], k = b.dataset.k;
+    m.picked = m.picked.includes(k) ? m.picked.filter(x => x !== k) : [...m.picked, k];
+    replan(m);
+  };
+  for (const b of $("log").querySelectorAll("[data-cancel]")) b.onclick = () => { LEAD[+b.dataset.cancel].state = "cancelled"; renderTabs(); renderLead(); };
+  for (const b of $("log").querySelectorAll("[data-apply]")) b.onclick = () => applyFix(LEAD[+b.dataset.apply]);
+  for (const b of $("log").querySelectorAll("[data-proof]")) b.onclick = () => proof(b.dataset.proof);
+  for (const tr of $("log").querySelectorAll("tr.exp")) tr.onclick = () => tr.classList.toggle("open");
+  for (const b of $("log").querySelectorAll("[data-cmd]")) b.onclick = () => leadSays(b.dataset.cmd);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+async function applyFix(m) {
+  const before = S.turns[S.turns.length - 1].id;
+  const data = await busy(async () => api("/api/correction/apply", {text: m.text, items: m.picked.map(JSON.parse)}));
+  if (!data) return;
+  m.state = "applied";
+  load(data);
+  const fix = S.boxes.find(b => b.kind === "correction" && b.item[1] === data.result.correction);
+  sel = null; focus = null; flowTurn = null; lastResult = null;
+  renderInspector();
+  const done = () => { LEAD.push({kind: "done", result: data.result}); if (tab === "lead") renderLead(); };
+  try { await replayFix(m, data.result, before, fix && fix.id, done); }
+  catch (e) { replay = null; done(); sel = fix && fix.id; renderGraph(); renderInspector(); }
+}
+
+// Replay a fix on the graph, slowed down: in the ledger it takes
+// milliseconds. Steps: what was confirmed wrong, where it came from, what it
+// reached, each group handled, then the correction and every corrected turn.
+async function replayFix(m, r, before, fixBox, onDone) {
+  const p = m.plan, root = p.roots[0].box;
+  const picked = m.cands.filter(c => m.picked.includes(JSON.stringify(c.item))).map(c => c.box).filter(Boolean);
+  const [tr, bl] = await Promise.all([
+    api("/api/box/trace", {box: picked[0]}).then(d => d.result),
+    api("/api/box/blast", {box: root}).then(d => d.result)]);
+  const live = new Set(S.boxes.filter(b => b.turn <= before && b.status !== "live").map(b => b.id));
+  const newTurns = S.turns.filter(t => t.id > before);
+  const group = g => new Set(p.groups[g].map(x => x.box));
+  const unhide = g => () => { for (const id of group(g)) live.delete(id); };
+  const steps = [
+    {cap: `You confirmed ${m.picked.length === 1 ? "this record is" : "these records are"} wrong.`,
+     go: () => { focus = {kind: "blast", boxes: picked, turns: [], reads: []}; }},
+    {cap: `dod traces ${m.picked.length === 1 ? "it" : "them"} back to where it started: ${p.roots[0].label}.`,
+     go: () => { focus = {kind: "trace", ...tr}; }},
+    {cap: `Everything built on it, across ${Object.keys(bl.per_store).length} systems. The rest of memory isn't touched.`,
+     go: () => { focus = {kind: "blast", ...bl, origins: []}; }},
+    ...[["fix", "Fix: the wrong notes are quarantined, so the agent stops reading them."],
+        ["cancel", "Cancel: the refund ticket is cancelled in the CRM, so fulfilment won't act on it."],
+        ["notify", "Notify: replies already sent stay on record, marked as corrected."],
+        ["record", "Keep on record: the conversations stay, hidden from the agent."]]
+      .filter(([g]) => p.groups[g].length).map(([g, cap]) => ({cap, go: unhide(g)})),
+    {cap: "The correction is recorded and written as a policy note. Everything it writes traces back to it.",
+     go: () => { live.clear(); focus = null; replay.upTo = newTurns[0].id; flowTurn = newTurns[0].id; }},
+    ...newTurns.slice(1).map(t => ({
+      cap: S.box[`msg:${t.id}`] ? `${cap(t.customer)}'s question is answered again from clean memory, and sent as a correction.`
+        : `${cap(t.customer)} is sent the correction itself (their message was the source of the mistake).`,
+      go: () => { replay.upTo = t.id; flowTurn = t.id; }})),
+  ];
+  replay = {upTo: before, live};
+  Object.assign(player, {on: true, paused: false, i: 0, steps, done: () => {
+    replay = null; flowTurn = null; focus = null; sel = fixBox; onDone();
+    $("pstep").textContent = "Done";
+    $("pcap").textContent = `Fixed. ${p.untouched_labels.join(", ")} were never touched. Click any box to trace it.`;
+    renderGraph(); renderInspector();
+  }});
+  $("player").classList.add("on");
+  $("ppause").style.display = ""; $("pnext").style.display = ""; $("ppause").textContent = "Pause"; $("pstop").textContent = "Skip";
+  playStep();
+}
+
+/* ---------------- graph ---------------- */
+// What the graph draws: everything, or, while a fix is replayed, the ledger
+// as it was partway through (later turns hidden, some records still live).
+let V = null, replay = null;
+function graphView() {
+  let turns = S.turns, boxes = S.boxes, reads = S.reads;
+  if (replay) {
+    turns = S.turns.filter(t => t.id <= replay.upTo);
+    const shown = new Set(turns.map(t => t.id));
+    boxes = S.boxes.filter(b => shown.has(b.turn)).map(b => replay.live.has(b.id) ? {...b, status: "live"} : b);
+    const ids = new Set(boxes.map(b => b.id));
+    reads = S.reads.filter(r => ids.has(r.from) && shown.has(r.turn));
+  }
+  return stack({turns, boxes, reads});
+}
+// A model often writes several notes of one kind in a turn ("Note on ana"
+// three times): draw them as one box, "Note on ana ×3". ALIAS maps each
+// member to the box drawn, so reads, focus and selection still line up.
+let ALIAS = {};
+function stack(v) {
+  ALIAS = {};
+  const groups = new Map();
+  for (const b of v.boxes) {
+    const k = `${b.turn}|${b.store}|${b.kind}|${b.label}`;
+    (groups.get(k) || groups.set(k, []).get(k)).push(b);
+  }
+  const boxes = [];
+  for (const g of groups.values()) {
+    if (g.length === 1 || g[0].kind === "handbook") { boxes.push(...g); continue; }
+    const head = g[0], status = g.find(b => b.status !== "live")?.status || "live";
+    for (const b of g) ALIAS[b.id] = head.id;
+    boxes.push({...head, label: `${head.label} ×${g.length}`, preview: g[g.length - 1].preview,
+                status, members: g.map(b => b.id)});
+  }
+  const seen = new Set(), reads = [];
+  for (const r of v.reads) {
+    const from = ALIAS[r.from] || r.from, k = from + "|" + r.turn;
+    if (!seen.has(k)) { seen.add(k); reads.push({...r, from}); }
+  }
+  return {turns: v.turns, boxes, reads};
+}
+const shown = id => ALIAS[id] || id;
+function layout() {
+  const rows = V.turns.map(t => ({t, cells: Object.fromEntries(COLS.map(c => [c, []]))}));
+  const byTurn = Object.fromEntries(rows.map(r => [r.t.id, r]));
+  for (const b of V.boxes) {
+    const col = b.kind === "message" || b.kind === "correction" ? "langgraph_state" : b.store;
+    (byTurn[b.turn].cells[col] = byTurn[b.turn].cells[col] || []).push(b);
+  }
+  // A lane per box that later turns read, in a gutter to its column's left.
+  const lanes = Object.fromEntries(COLS.map(c => [c, []]));
+  const readFrom = new Set(V.reads.map(r => r.from));
+  for (const r of rows) for (const c of COLS) for (const b of r.cells[c]) if (readFrom.has(b.id)) lanes[c].push(b.id);
+  const gutter = Object.fromEntries(COLS.map(c => [c, 10 + lanes[c].length * LANE]));
+  let x = LEFT; const colX = {};
+  for (const c of COLS) { colX[c] = x; x += gutter[c] + BW + CGAP; }
+  let y = TOP; const pos = {}, rowY = {}, rowH = {};
+  for (const r of rows) {
+    const n = Math.max(1, ...COLS.map(c => r.cells[c].length));
+    const h = n * BH + (n - 1) * BGAP + 2 * ROWPAD;
+    rowY[r.t.id] = y; rowH[r.t.id] = h;
+    for (const c of COLS) r.cells[c].forEach((b, i) => pos[b.id] = {x: colX[c] + gutter[c], y: y + ROWPAD + i * (BH + BGAP), col: c});
+    y += h;
+  }
+  const laneX = {};
+  for (const c of COLS) lanes[c].forEach((id, i) => laneX[id] = colX[c] + 6 + (lanes[c].length - 1 - i) * LANE);
+  return {rows, pos, rowY, rowH, laneX, colX, gutter, width: x - CGAP + 10, height: y + 10};
+}
+
+function focusSets() {
+  if (!focus) return null;
+  return {kind: focus.kind, boxes: new Set(focus.boxes.map(shown)), turns: new Set(focus.turns),
+          reads: new Set(focus.reads.map(([b, t]) => shown(b) + "|" + t)), origins: new Set((focus.origins || []).map(shown))};
+}
+
+function renderGraph() {
+  V = graphView();
+  const L = layout(), F = focusSets(), svg = $("graph");
+  svg.setAttribute("width", L.width); svg.setAttribute("height", L.height);
+  const mk = (id, color) => `<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${color}"/></marker>`;
+  let out = `<defs>${mk("ar", "#b3b0a4")}${mk("ar-trace", "#2a5bd7")}${mk("ar-blast", "#c8372d")}${mk("ar-flow", "#b26a00")}</defs>`;
+  // row bands + turn numbers
+  L.rows.forEach((r, i) => {
+    const t = r.t, cls = F && F.turns.has(t.id) ? F.kind : t.id === flowTurn ? "new" : (i % 2 ? "alt" : "");
+    out += `<rect class="rowband ${cls}" x="0" y="${L.rowY[t.id]}" width="${L.width}" height="${L.rowH[t.id]}"/>`;
+    out += `<text class="turnno" x="6" y="${L.rowY[t.id] + ROWPAD + 18}">${t.kind === "seed" ? "0" : t.id}</text>`;
+    if (t.kind === "correction" || t.kind === "regenerated") out += `<rect x="0" y="${L.rowY[t.id]}" width="3" height="${L.rowH[t.id]}" fill="var(--ok)"/>`;
+  });
+  for (const c of COLS) {
+    out += `<text class="colhead" x="${L.colX[c] + L.gutter[c]}" y="18" fill="${COLOR[c]}">${HEAD[c][0]}</text>
+            <text class="colsub" x="${L.colX[c] + L.gutter[c]}" y="34">${esc(HEAD[c][1])}</text>`;
+  }
+  // Read lanes. Forward (default, blast radius, a new turn): from the box,
+  // into its lane, down to each turn that read it, ending in an arrow into
+  // that turn's row. Trace: the same lines with the arrow at the box instead,
+  // pointing back to where things came from.
+  const lanes = {};
+  for (const r of V.reads) (lanes[r.from] = lanes[r.from] || []).push(r);
+  for (const [from, rs] of Object.entries(lanes)) {
+    const p = L.pos[from]; if (!p) continue;
+    const lx = L.laneX[from], y0 = p.y + BH / 2, inX = L.colX[p.col] + L.gutter[p.col] - 3;
+    const segs = rs.map(r => {
+      const on = F ? F.reads.has(from + "|" + r.turn) : r.turn === flowTurn;
+      return {r, y: L.rowY[r.turn] + ROWPAD + BH / 2, on};
+    }).sort((a, b) => a.y - b.y);
+    const anyOn = segs.some(s => s.on);
+    const dash = rs.every(r => r.tag !== "in_prompt") ? "ret" : "";
+    const d = y => `M${p.x - 2},${y0} H${lx} V${y}`;
+    if (F) {  // focus: only the involved part of the lane, in the focus colour
+      const maxY = Math.max(...segs.filter(s => s.on).map(s => s.y), y0);
+      const back = F.kind === "trace" && anyOn ? ` marker-start="url(#ar-trace)"` : "";
+      out += `<path class="lane ${anyOn ? F.kind : "hide"} ${dash}" d="${d(maxY)}"${back}/>`;
+    } else {  // everything, plus a flowing overlay into the newest turn
+      out += `<path class="lane ${dash}" d="${d(Math.max(...segs.map(s => s.y)))}"/>`;
+      const fl = segs.find(s => s.on);
+      if (fl) out += `<path class="lane flow" d="${d(fl.y)}"/>`;
+    }
+    for (const s of segs) {
+      const dcls = F ? (s.on ? F.kind : "hide") : (s.on ? "flow" : "");
+      const tip = F ? (F.kind === "trace" ? "" : (s.on ? "ar-" + F.kind : "")) : (s.on ? "ar-flow" : "ar");
+      out += `<circle class="readdot ${dcls}" cx="${lx}" cy="${s.y}" r="3.5"><title>read in turn ${s.r.turn}</title></circle>`;
+      out += `<path class="lane ${dcls} ${s.r.tag === "in_prompt" ? "" : "ret"}" d="M${lx},${s.y} H${inX}"${tip ? ` marker-end="url(#${tip})"` : ""}/>`;
+    }
+  }
+  for (const r of L.rows) for (const c of COLS) for (const b of r.cells[c]) {
+    const p = L.pos[b.id], cls = ["box"];
+    if (b.id === shown(sel)) cls.push("sel");
+    if (F) {
+      if (!F.boxes.has(b.id)) cls.push("dim");
+      else if (F.kind === "trace") cls.push(F.origins.has(b.id) ? "origin" : "trace");
+      else if (b.id !== sel) cls.push("blast");
+    }
+    if (b.status !== "live") cls.push("quar");
+    const tk = V.turns.find(t => t.id === b.turn)?.kind;
+    if ((tk === "regenerated" || tk === "correction") && b.status === "live") cls.push("fixed");
+    const fixedBy = b.kind === "reply" && b.status === "corrected"
+      && S.log.find(e => e.replaces === b.item[1] || (e.covers || []).includes(b.item[1]));
+    const tag = fixedBy ? `corrected → ${fixedBy.reply_id}` : b.status !== "live" ? b.status : tk === "correction" ? "correction" : b.source === "user" ? (S.staff.includes(S.turns.find(t => t.id === b.turn)?.customer) ? "staff" : "customer") : b.kind === "handbook" ? "company" : "agent";
+    out += `<g class="${cls.join(" ")}" data-id="${esc(b.id)}" transform="translate(${p.x},${p.y})">
+      <rect class="b" width="${BW}" height="${BH}" rx="8"/><rect width="4" height="${BH}" rx="2" fill="${COLOR[c]}"/>
+      <text x="12" y="19" font-weight="600">${esc(clip(b.label, 22))}</text>
+      <text class="sub" x="12" y="37">${esc(clip(b.preview, 34))}</text>
+      <text class="tagt" x="${BW - 8}" y="19" text-anchor="end" fill="${tag === "customer" ? "var(--blast)" : fixedBy ? "var(--ok)" : "var(--muted)"}">${tag}</text></g>`;
+  }
+  svg.innerHTML = out;
+  for (const g of svg.querySelectorAll(".box")) g.onclick = () => selectBox(g.dataset.id);
+  $("focusbar").classList.toggle("on", !!focus);
+  if (focus) $("focustext").textContent = focus.kind === "trace" ? "Showing where this came from" : "Showing what came from this";
+}
+$("clearfocus").onclick = () => { focus = null; renderGraph(); };
+
+/* ---------------- inspector ---------------- */
+function selectBox(id) { sel = id; focus = null; flowTurn = null; lastResult = null; renderGraph(); renderInspector(); }
+function renderInspector() {
+  if (!sel) {
+    $("inspector").innerHTML = S && S.log.length
+      ? `<span class="empty">Click any box (or a reply in the chat) to see where it came from and what came from it.</span>`
+      : `<span class="empty">Play the story, then click Ana's reply to start. Press <b>?</b> for a walkthrough.</span>`;
+    return;
+  }
+  const b = S.box[sel], t = S.turns.find(t => t.id === b.turn);
+  const where = t.kind === "seed" ? "before any conversation" : t.kind === "correction" ? `turn ${t.id}, by the support lead's correction` : `turn ${t.id}, while handling ${cap(t.customer)}'s message`;
+  const content = b.kind === "message" ? `${cap(t.customer)}: ${b.preview}${b.reply ? `\nAgent: ${b.reply}` : ""}` : b.preview;
+  $("inspector").innerHTML = `<div class="title">${esc(b.label)}</div>
+    <div class="meta">${esc(KIND[b.kind])} Written ${esc(where)}.${STATUS[b.status] ? " <b>" + esc(STATUS[b.status]) + "</b>" : ""}</div>
+    <div class="preview">${esc(content)}</div>
+    <div class="actions">
+      <button onclick="act('trace')">← Where did this come from?</button>
+      <button onclick="act('blast')">What came from this? →</button>
+    </div><div id="result">${lastResult || ""}</div>`;
+  for (const p of $("inspector").querySelectorAll(".pill[data-id]")) p.onclick = () => { selectBox(p.dataset.id); act(p.dataset.then || "blast"); };
+}
+function pill(id, then) {
+  const b = S.box[id], cls = b.kind === "message" ? "user" : b.kind === "handbook" ? "doc" : "";
+  return `<span class="pill ${cls}" data-id="${esc(id)}" data-then="${then || "blast"}">${esc(b.label)}${b.kind === "message" ? ": “" + esc(clip(b.preview, 48)) + "”" : ""}</span>`;
+}
+const turnName = id => { const t = S.turns.find(t => t.id === id); return t.kind === "seed" ? "the handbook load" : `turn ${t.id} (${cap(t.customer)})`; };
+
+async function act(action) {
+  const r = await busy(async () => (await api("/api/box/" + action, {box: sel})).result);
+  if (!r) return;
+  const b = S.box[sel];
+  if (action === "trace") {
+    focus = {kind: "trace", ...r};
+    if (r.self_origin) {
+      lastResult = `<div class="explain">${b.kind === "correction" ? "This is the support lead's correction: an origin. Click <b>What came from this?</b> to see what it wrote." : b.kind === "message" ? `This is what ${esc(cap(S.turns.find(t => t.id === b.turn).customer))} said, so it's where things start, not derived from anything. Click <b>What came from this?</b> to see what the agent built on it.` : "This was loaded before any conversation: an origin."}</div>`;
+    } else {
+      const said = r.origins.filter(o => S.box[o].kind === "message" || S.box[o].kind === "correction"), docs = r.origins.filter(o => S.box[o].kind === "handbook");
+      const steps = r.reads.filter(([bid]) => S.box[bid].kind !== "handbook" && S.box[bid].kind !== "message")
+        .map(([bid, tid]) => `<li>${esc(turnName(tid))} read <b>${esc(S.box[bid].label)}</b>, which was written in ${esc(turnName(S.box[bid].turn))}</li>`);
+      lastResult = `<div class="explain">It goes back to what these customers said (click one to see everything it reached):</div>
+        ${said.map(o => pill(o, "blast")).join("")} ${docs.map(o => pill(o, "blast")).join("")}
+        ${steps.length ? `<div class="explain" style="margin-top:8px">How it got here:</div><ul class="steps">${steps.join("")}</ul>` : ""}`;
+    }
+  } else if (action === "blast") {
+    focus = {kind: "blast", ...r, origins: []};
+    const n = r.boxes.length - 1, per = Object.entries(r.per_store);
+    const hit = [...new Set(r.boxes.filter(id => S.box[id].kind === "reply").map(id => S.box[id].preview.split(":")[0].replace("To ", "")))];
+    lastResult = n ? `<div class="explain">${n} thing(s) were built on this, across ${per.length} system(s):</div>
+      <div>${per.map(([s, k]) => `<span class="stat"><b>${k}</b> ${esc(HEAD[s][0])}</span>`).join("")}</div>
+      ${hit.length ? `<div class="explain" style="margin-top:6px">Customers who got a reply built on it: <b>${esc(hit.map(cap).join(", "))}</b>. Conversation boxes count because the agent's reply is part of that thread.</div>` : ""}`
+      : `<div class="explain">Nothing has been built on this yet.</div>`;
+  }
+  renderGraph(); renderInspector();
+}
+
+let proofMd = "";
+async function proof(box) {
+  const r = await busy(async () => (await api("/api/box/report", {box})).result);
+  if (!r) return;
+  proofMd = r.markdown;
+  const n = s => r.items.filter(i => i.status === s).length;
+  $("psum").innerHTML = `<b>${r.items.length} record(s)</b> traced from “${esc(S.box[box].label)}”: ${n("quarantined")} quarantined, ${n("deleted")} deleted, ${n("live")} still live. Each action is a row in dod's append-only ledger, with the audit entry that sealed it.`;
+  const when = ts => new Date(ts / 1e6).toLocaleTimeString();
+  $("ptable").innerHTML = `<tr><th>System</th><th>Record</th><th>Status</th><th>Recorded</th></tr>` + r.items.map(i =>
+    `<tr><td>${esc((HEAD[i.store] || [i.store])[0])}</td><td>${esc(i.label)}</td><td>${esc(i.status)}</td><td>${i.actions.map(a => `${esc(a.what)} at ${when(a.ts)} · entry #${a.entry ?? "?"}`).join("<br>") || "-"}</td></tr>`).join("");
+  $("pchain").textContent = r.chain.ok
+    ? `Audit chain verified: ${r.chain.entries} entries, head ${r.chain.head.slice(0, 16)}…. Anyone holding this head can later prove no record was edited or removed.`
+    : "Audit chain NOT verified: " + r.chain.problems.join("; ");
+  $("proof").classList.add("on");
+}
+function downloadProof() {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([proofMd], {type: "text/markdown"}));
+  a.download = "dod-correction-report.md";
+  a.click();
+}
+
+// Play the story: start over, then one turn every few seconds (pausable).
+$("story").onclick = async () => {
+  stopPlayer();
+  await busy(async () => { sel = null; focus = null; lastResult = null; flowTurn = null; tab = "all"; LEAD = []; load(await api("/api/reset", {})); });
+  Object.assign(player, {on: true, paused: false, i: 0});
+  $("player").classList.add("on");
+  playStep();
+};
+async function playStep() {
+  clearTimeout(player.timer);
+  if (!player.on || player.running) return;  // one step at a time
+  if (player.steps) {  // a replayed fix
+    if (player.i >= player.steps.length) return finishPlayer();
+    $("pstep").textContent = `Fix ${player.i + 1} of ${player.steps.length}`;
+    $("pcap").textContent = player.steps[player.i].cap;
+    player.steps[player.i].go();
+    renderGraph();
+    player.i += 1;
+    if (!player.paused) player.timer = setTimeout(playStep, 2600);
+    return;
+  }
+  if (player.i >= S.story.length) return finishPlayer();
+  const n = S.story[player.i];
+  $("pstep").textContent = `Step ${player.i + 1} of ${S.story.length}`;
+  $("pcap").textContent = CAPTIONS[player.i] || "";
+  $("pnext").disabled = true;
+  player.running = true;
+  try {
+    await chatTurn(n.customer, n.message);
+  } finally { player.running = false; }
+  flowTurn = S.turns[S.turns.length - 1].id;
+  renderGraph();
+  const wrap = $("graphwrap"); wrap.scrollTop = wrap.scrollHeight;
+  player.i += 1;
+  $("pnext").disabled = false;
+  if (!player.paused) player.timer = setTimeout(playStep, 4500);
+}
+function finishPlayer() {
+  if (player.steps) {
+    const done = player.done; player.steps = null; player.done = null;
+    $("ppause").style.display = "none"; $("pnext").style.display = "none"; $("pstop").textContent = "Close";
+    player.on = false;
+    return done();
+  }
+  $("pstep").textContent = "Done";
+  $("pcap").innerHTML = "Ana was told twice she gets a refund she isn't owed. Click her reply to trace it back, or open the <b>Support lead</b> tab and type <b>@excise</b> with what's right.";
+  $("ppause").style.display = "none"; $("pnext").style.display = "none";
+  $("pstop").textContent = "Close";
+  player.on = false;
+}
+function stopPlayer() {
+  clearTimeout(player.timer);
+  if (player.steps) { player.on = true; return finishPlayer(); }  // skip to the end of a replay
+  player.on = false; flowTurn = null;
+  $("player").classList.remove("on");
+  $("ppause").style.display = ""; $("pnext").style.display = ""; $("ppause").textContent = "Pause"; $("pstop").textContent = "Stop";
+  if (S) renderGraph();
+}
+$("ppause").onclick = () => {
+  player.paused = !player.paused;
+  $("ppause").textContent = player.paused ? "Resume" : "Pause";
+  if (player.paused) clearTimeout(player.timer); else playStep();
+};
+$("pnext").onclick = () => { player.paused = true; $("ppause").textContent = "Resume"; playStep(); };
+$("pstop").onclick = stopPlayer;
+$("reset").onclick = () => busy(async () => { stopPlayer(); sel = null; focus = null; lastResult = null; tab = "all"; LEAD = []; load(await api("/api/reset", {})); });
+$("helpbtn").onclick = () => $("help").classList.add("on");
+for (const m of document.querySelectorAll(".modal")) m.onclick = e => { if (e.target === m) m.classList.remove("on"); };
+// The chat panel's width: drag the edge; remembered in this browser.
+(() => {
+  const main = document.querySelector("main"), h = $("resize");
+  const set = w => main.style.setProperty("--chatw", Math.max(300, Math.min(w, innerWidth * 0.7)) + "px");
+  try { const w = +localStorage.getItem("dod-chatw"); if (w) set(w); } catch (e) {}
+  h.onpointerdown = ev => {
+    h.setPointerCapture(ev.pointerId); h.classList.add("on");
+    h.onpointermove = e => set(e.clientX - main.getBoundingClientRect().left);
+    h.onpointerup = () => {
+      h.onpointermove = null; h.classList.remove("on");
+      try { localStorage.setItem("dod-chatw", parseInt(getComputedStyle(main).getPropertyValue("--chatw"))); } catch (e) {}
+    };
+  };
+})();
+api("/api/state").then(load);
+</script>
+</body>
+</html>
