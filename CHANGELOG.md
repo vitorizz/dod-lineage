@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-02)
 
 First release of `dod-lineage` (Python, `import dod`) and `@dod-lineage/capture` (TypeScript).
 

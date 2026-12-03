@@ -33,12 +33,12 @@ flowchart LR
 
 ## Install
 
-Not on PyPI yet (it will publish as `dod-lineage`; the import name is `dod`). From a clone:
-
 ```bash
-git clone https://github.com/vitorizz/dod-lineage && cd dod-lineage
-pip install -e ".[crewai,langgraph]"   # the two integrations the quickstart uses
+pip install dod-lineage                      # core, no dependencies
+pip install "dod-lineage[crewai,langgraph]"  # with integrations (the two the quickstart uses)
 ```
+
+The package is `dod-lineage`; the import name is `dod`.
 
 The core library has no dependencies and runs on Python 3.9+; integrations are optional extras (table below). The frameworks themselves need Python 3.10+ (Pydantic AI 3.11+).
 
@@ -117,7 +117,7 @@ Run it with `python examples/quickstart.py`. `tests/test_quickstart.py` runs the
 | [OpenTelemetry export](https://github.com/vitorizz/dod-lineage/blob/main/docs/guide.md#opentelemetry) | `otel` | opentelemetry-api 1.45.1 |
 | [TypeScript / Node](https://github.com/vitorizz/dod-lineage/blob/main/ts/README.md) | npm `@dod-lineage/capture` | Node >= 22.13 |
 
-Install any of them with `pip install -e ".[mcp]"` (or several: `".[crewai,langgraph]"`). Each one, with code, is in [docs/integrations.md](https://github.com/vitorizz/dod-lineage/blob/main/docs/integrations.md).
+Install any of them with `pip install "dod-lineage[mcp]"` (or several: `"dod-lineage[crewai,langgraph]"`). Each one, with code, is in [docs/integrations.md](https://github.com/vitorizz/dod-lineage/blob/main/docs/integrations.md).
 
 ## What else it does
 
